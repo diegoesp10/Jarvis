@@ -1,0 +1,53 @@
+<Window x:Class="Jarvis.Hud.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:controls="clr-namespace:Jarvis.Hud.Controls"
+        xmlns:viewModels="clr-namespace:Jarvis.Hud.ViewModels"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=viewModels:MainViewModel}"
+        Title="Jarvis"
+        Width="420"
+        Height="640"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="CanMinimize"
+        WindowStartupLocation="CenterScreen">
+    <Border CornerRadius="28"
+            BorderThickness="1"
+            BorderBrush="{StaticResource PanelBorderBrush}"
+            Background="{StaticResource PanelBrush}"
+            MouseLeftButtonDown="OnPanelMouseLeftButtonDown">
+        <Grid Margin="24,16,24,28">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <Grid>
+                <TextBlock Text="J A R V I S" Style="{StaticResource TitleText}" />
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
+                    <ToggleButton Style="{StaticResource ChromeToggle}"
+                                  Content="&#xE718;"
+                                  ToolTip="Siempre visible"
+                                  IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}}" />
+                    <Button Style="{StaticResource ChromeButton}" Content="&#xE921;" ToolTip="Minimizar" Click="OnMinimizeClick" />
+                    <Button Style="{StaticResource ChromeButton}" Content="&#xE8BB;" ToolTip="Cerrar" Click="OnCloseClick" />
+                </StackPanel>
+            </Grid>
+
+            <controls:OrbView Grid.Row="1" Margin="0,8" State="{Binding State}" Tone="{Binding Tone}" Level="{Binding Level}" />
+
+            <TextBlock Grid.Row="2" Text="{Binding StatusText}" Style="{StaticResource StatusText}" />
+
+            <StackPanel Grid.Row="3" Margin="0,14,0,0" Height="128">
+                <TextBlock Text="{Binding UserText}" Style="{StaticResource UserCaption}" />
+                <TextBlock Text="{Binding AssistantText}" Style="{StaticResource AssistantCaption}" />
+            </StackPanel>
+        </Grid>
+    </Border>
+</Window>

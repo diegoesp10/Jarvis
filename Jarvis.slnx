@@ -1,0 +1,21 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path=".editorconfig" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="global.json" />
+    <File Path="CLAUDE.md" />
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/Jarvis.Core/Jarvis.Core.csproj" />
+    <Project Path="src/Jarvis.Infrastructure/Jarvis.Infrastructure.csproj" />
+    <Project Path="src/Jarvis.Actions/Jarvis.Actions.csproj" />
+    <Project Path="src/Jarvis.App/Jarvis.App.csproj" />
+    <Project Path="src/Jarvis.Hud/Jarvis.Hud.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Jarvis.Actions.Tests/Jarvis.Actions.Tests.csproj" />
+    <Project Path="tests/Jarvis.Core.Tests/Jarvis.Core.Tests.csproj" />
+  </Folder>
+</Solution>
