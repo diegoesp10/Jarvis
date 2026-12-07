@@ -82,6 +82,7 @@ internal sealed partial class NAudioMicrophone(
         StrongBox<bool> started,
         CancellationToken ct)
     {
+        using var duckingOptOut = processing ? OptOutOfSystemDucking() : null;
         await using var recorder = Open(device, processing);
         var frames = new FrameBuilder((int)(AudioFormat.InputSampleRate * settings.FrameDuration.TotalSeconds));
         var completed = new Queue<ReadOnlyMemory<float>>();
@@ -106,25 +107,26 @@ internal sealed partial class NAudioMicrophone(
         }
     }
 
-    private WasapiRecorder Open(MMDevice device, bool processing)
+    private static WasapiRecorder Open(MMDevice device, bool processing)
     {
         var builder = new WasapiRecorderBuilder().WithFormat(Format).WithDevice(device);
-        if (!processing)
-            return builder.Build();
-
-        OptOutOfSystemDucking(device);
-        return builder.WithCommunicationsMode().Build();
+        return processing ? builder.WithCommunicationsMode().Build() : builder.Build();
     }
 
-    private void OptOutOfSystemDucking(MMDevice device)
+    private MMDevice? OptOutOfSystemDucking()
     {
+        MMDevice? speakers = null;
         try
         {
-            device.AudioSessionManager.AudioSessionControl.SetDuckingPreference(true);
+            speakers = AudioDevices.Resolve(DataFlow.Render, settings.OutputDevice);
+            speakers.AudioSessionManager.AudioSessionControl.SetDuckingPreference(true);
+            return speakers;
         }
         catch (Exception ex) when (ex is COMException or InvalidOperationException or NotSupportedException)
         {
+            speakers?.Dispose();
             LogDuckingOptOutFailed(ex);
+            return null;
         }
     }
 
