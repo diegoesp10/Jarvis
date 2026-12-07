@@ -15,7 +15,7 @@ public sealed class OllamaOptions
     public TimeSpan StartupTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
     [Required]
-    public string Model { get; set; } = "qwen3.5:9b";
+    public string Model { get; set; } = "gemma4:12b";
 
     public string? VisionModel { get; set; }
 

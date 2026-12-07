@@ -12,11 +12,13 @@ internal sealed class SupertonicTextToSpeech : ITextToSpeech, IDisposable
 
     private readonly OfflineTts tts;
     private readonly OfflineTtsGenerationConfig generation;
+    private readonly bool speaksSpanish;
     private readonly Lock gate = new();
 
     public SupertonicTextToSpeech(IOptions<TextToSpeechOptions> options)
     {
         var settings = options.Value;
+        speaksSpanish = settings.Language == "es";
         tts = new OfflineTts(CreateConfig(settings));
 
         if (tts.NumSpeakers > 0 && settings.SpeakerId >= tts.NumSpeakers)
@@ -45,7 +47,7 @@ internal sealed class SupertonicTextToSpeech : ITextToSpeech, IDisposable
     {
         lock (gate)
         {
-            var audio = tts.GenerateWithConfig(text, generation, KeepGenerating);
+            var audio = tts.GenerateWithConfig(speaksSpanish ? SpanishNumbers.Verbalize(text) : text, generation, KeepGenerating);
             try
             {
                 return audio.NumSamples > 0

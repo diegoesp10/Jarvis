@@ -64,8 +64,12 @@ public sealed partial class WakeWordMatcher
             {
                 'v' => 'b',
                 'y' => 'j',
+                'z' => 's',
                 _ => c,
             };
+            if (sound == 'h' && builder.Length > 0 && builder[^1] == 's')
+                continue;
+
             if (builder.Length == 0 || builder[^1] != sound)
                 builder.Append(sound);
         }

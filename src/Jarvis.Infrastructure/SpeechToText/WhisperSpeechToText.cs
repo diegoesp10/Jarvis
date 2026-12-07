@@ -29,6 +29,8 @@ internal sealed partial class WhisperSpeechToText : ISpeechToText, IDisposable
             .WithThreads(settings.Threads)
             .WithTemperature(0)
             .WithNoSpeechThreshold(0.6f);
+        if (settings.BeamSize > 1)
+            builder = builder.WithBeamSearchSamplingStrategy(beam => beam.WithBeamSize(settings.BeamSize));
         if (!string.IsNullOrWhiteSpace(settings.Prompt))
             builder = builder.WithPrompt(settings.Prompt);
         processor = builder.Build();

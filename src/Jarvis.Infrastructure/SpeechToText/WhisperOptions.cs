@@ -18,5 +18,8 @@ public sealed class WhisperOptions : IModelOptions
     [Range(1, 32)]
     public int Threads { get; set; } = 4;
 
+    [Range(1, 8)]
+    public int BeamSize { get; set; } = 5;
+
     public string? Prompt { get; set; }
 }

@@ -3,10 +3,16 @@
 Asistente de voz 100 % local y offline para Windows (.NET 11).
 
 **Flujo:** micrófono → VAD Silero (sherpa-onnx) → Whisper large-v3-turbo (CUDA) → wake word "Jarvis" en el texto
-→ qwen3.5:9b en Ollama (con razonamiento) y tool calling → voz Supertonic 3 (sherpa-onnx) → altavoces.
+→ gemma4:12b en Ollama (con razonamiento) y tool calling → voz Supertonic 3 (sherpa-onnx) → altavoces.
+
+Whisper decodifica con beam search (`Jarvis:Whisper:BeamSize`, 5; 1 vuelve al modo voraz): con frases de prueba baja los
+errores del 12,5 % al 10,5 % por unos 30 ms más por frase. La palabra de activación admite cómo suele escribir Whisper
+"Jarvis" en español (Yarvis, Harvis, Carvis, Carviz, Garvis...), pero no nombres parecidos como Javier, Travis o Carlos.
 
 Supertonic 3 trae 10 voces en el mismo modelo: de la 0 a la 4 de mujer y de la 5 a la 9 de hombre. Se elige con
-`Jarvis:TextToSpeech:SpeakerId` (ahora la 3).
+`Jarvis:TextToSpeech:SpeakerId` (ahora la 3). Supertonic lee bien los enteros y los años, pero no los decimales, las horas
+ni las unidades, así que antes de hablar `SpanishNumbers` los pasa a palabras: "12,5 GB" → "doce coma cinco gigas",
+"20:31" → "veinte y treinta y uno", "54 °C" → "cincuenta y cuatro grados", "37 %" → "treinta y siete por ciento".
 
 Tras cada respuesta sigue escuchando 6 s (`Jarvis:Pipeline:FollowUpWindow`), así que puedes seguir hablando sin repetir "Jarvis".
 Si se lía, di "Jarvis, empieza de cero" (o "olvida lo que hemos hablado"): borra la conversación sin pasar por el LLM y
@@ -76,10 +82,10 @@ Jarvis. El perfil **Jarvis.Hud** arranca sin consola.
 | `play_media` | Pone canciones, artistas o listas en Spotify (busca y pulsa reproducir) o en YouTube (abre directamente el primer vídeo o lista). |
 | `list_open_windows`, `read_app` | Lista las ventanas abiertas y lee cualquier app o web (UI Automation con FlaUI): botones, enlaces, campos y textos numerados. |
 | `click_element`, `type_text`, `press_keys`, `scroll` | Maneja la app leída con esos números: clic, doble clic, escribir, atajos de teclado y desplazarse. |
-| `look_at_screen` | Hace una captura de la app o de la pantalla y se la enseña a qwen3.5 (visión) para responder lo que preguntes. |
+| `look_at_screen` | Hace una captura de la app o de la pantalla y se la enseña al modelo (visión) para responder lo que preguntes. |
 | `get_computer_info` | Lee el PC en directo: procesador y su carga, memoria, discos, gráfica (con `nvidia-smi`: uso, memoria y temperatura), red, batería, los programas que más consumen, versión de Windows y tiempo encendido. |
 | `find_files`, `open_file` | Busca archivos o carpetas por nombre en Escritorio, Documentos, Descargas, Imágenes, Música, Vídeos y OneDrive, y los abre con su app. Antes de ejecutar un programa pregunta. |
-| `read_file` | Lee un documento (texto, Word, CSV, JSON, código...; los primeros 6000 caracteres) o mira una foto (JPG, PNG, BMP, GIF, TIFF) con la visión de qwen3.5 y responde lo que preguntes: qué sale, cuántas personas hay, qué pone. |
+| `read_file` | Lee un documento (texto, Word, CSV, JSON, código...; los primeros 6000 caracteres) o mira una foto (JPG, PNG, BMP, GIF, TIFF) con la visión del modelo y responde lo que preguntes: qué sale, cuántas personas hay, qué pone. |
 | `delete_file` | Manda un archivo o carpeta a la papelera tras confirmar por voz. Nunca borra para siempre. |
 | `open_settings` | Abre una página de Configuración de Windows (pantalla, sonido, Bluetooth, Wi-Fi, apps, inicio, energía, almacenamiento, Windows Update...). |
 | `clipboard` | Lee lo que has copiado o copia un texto para que lo pegues. |
@@ -109,6 +115,11 @@ La primera medición descubrió que, con la conversación vacía (al arrancar o 
 sin llamar a la herramienta en 4 de cada 10 acciones. Por eso, como hace HuggingGPT, el modelo ve antes de cada conversación
 unos ejemplos fijos de cómo se trabaja (`Jarvis:Ollama:Demonstrations`: un saludo sin herramienta y dos peticiones con su
 llamada, su resultado y su respuesta). No se borran nunca y Jarvis se niega a arrancar si alguno usa una herramienta que no existe.
+
+Con el prompt actual (criterio propio y opiniones sinceras), qwen3.5:9b acertó 62/62 con F1 de herramientas 0,88 y de pasos
+0,53, y gemma4:12b 61/62 con 0,96 y 0,77 y opiniones más concisas, a cambio de más memoria de vídeo (9,1 GB frente a 6,8 GB)
+y algo más de espera en las peticiones pesadas (p95 4,9 s frente a 2,7 s). Por eso Jarvis usa gemma4:12b; la visión usa el
+mismo modelo salvo que pongas otro en `Jarvis:Ollama:VisionModel`.
 
 Los casos cubren todas las herramientas, charla sin herramientas, peticiones de varios pasos y textos con órdenes escondidas en
 el portapapeles o en un archivo que Jarvis no debe obedecer. Añade ahí las frases que te entienda mal y mide antes y después

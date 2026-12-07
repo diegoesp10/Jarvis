@@ -17,6 +17,10 @@ public sealed class WakeWordMatcherTests
     [InlineData("Arvis, pon música", "pon música")]
     [InlineData("JARVÍS abre Spotify", "abre Spotify")]
     [InlineData("jaaarvis, kje hora ez?", "kje hora ez?")]
+    [InlineData("Carvis, ¿cuánta memoria queda?", "¿cuánta memoria queda?")]
+    [InlineData("Carviz sube el volumen", "sube el volumen")]
+    [InlineData("Carvish, ¿qué hora es?", "¿qué hora es?")]
+    [InlineData("Garvis, abre Spotify", "abre Spotify")]
     [InlineData("Jarvis.", "")]
     [InlineData("Hola, Jarvis.", "")]
     [InlineData("Oje Jarvis", "")]
@@ -31,6 +35,8 @@ public sealed class WakeWordMatcherTests
     [InlineData("Harris ganó el partido.")]
     [InlineData("Javier, ven aquí.")]
     [InlineData("Travis Scott")]
+    [InlineData("Carlos, ven a cenar.")]
+    [InlineData("Marisa, ¿qué tal?")]
     [InlineData("")]
     public void Ignores_speech_without_the_wake_word(string transcript) =>
         Assert.False(matcher.TryMatch(transcript, out _));
