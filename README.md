@@ -5,6 +5,9 @@ Asistente de voz 100 % local y offline para Windows (.NET 11).
 **Flujo:** micrófono → VAD Silero (sherpa-onnx) → Whisper large-v3-turbo (CUDA) → wake word "Jarvis" en el texto
 → qwen3.5:9b en Ollama (con razonamiento) y tool calling → voz Supertonic 3 (sherpa-onnx) → altavoces.
 
+Supertonic 3 trae 10 voces en el mismo modelo: de la 0 a la 4 de mujer y de la 5 a la 9 de hombre. Se elige con
+`Jarvis:TextToSpeech:SpeakerId` (ahora la 3).
+
 Tras cada respuesta sigue escuchando 6 s (`Jarvis:Pipeline:FollowUpWindow`), así que puedes seguir hablando sin repetir "Jarvis".
 Si se lía, di "Jarvis, empieza de cero" (o "olvida lo que hemos hablado"): borra la conversación sin pasar por el LLM y
 contesta `Jarvis:Pipeline:FreshStartReply`.
