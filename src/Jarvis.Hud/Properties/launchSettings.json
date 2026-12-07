@@ -1,0 +1,17 @@
+{
+  "profiles": {
+    "Jarvis.Hud (log console)": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development",
+        "Jarvis__Hud__LogConsole": "true"
+      }
+    },
+    "Jarvis.Hud": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "DOTNET_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}

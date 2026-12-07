@@ -5,6 +5,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="FlaUI.UIA3" />
     <PackageReference Include="NAudio" />
   </ItemGroup>
 

@@ -15,6 +15,7 @@ public static class CoreServiceCollectionExtensions
 
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<AssistantActivity>();
+        services.AddSingleton<Hearing>();
         services.AddSingleton<IVoicePipeline, VoicePipeline>();
 
         return services;

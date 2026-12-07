@@ -24,6 +24,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private string assistantText = string.Empty;
     private double level;
     private bool hasError;
+    private string? problem;
 
     public MainViewModel(AssistantActivity activity, Dispatcher dispatcher)
     {
@@ -35,6 +36,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         activity.ToneChanged += OnToneChanged;
         activity.TranscriptAdded += OnTranscriptAdded;
         activity.LevelChanged += OnLevelChanged;
+        activity.ProblemReported += OnProblemReported;
     }
 
     public AssistantState State
@@ -91,6 +93,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         activity.ToneChanged -= OnToneChanged;
         activity.TranscriptAdded -= OnTranscriptAdded;
         activity.LevelChanged -= OnLevelChanged;
+        activity.ProblemReported -= OnProblemReported;
         levelTimer.Stop();
     }
 
@@ -107,18 +110,27 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         RefreshStatus();
     });
 
+    private void OnProblemReported(object? sender, string message) => dispatcher.BeginInvoke(() =>
+    {
+        started = true;
+        problem = message;
+        RefreshStatus();
+    });
+
     private void RefreshStatus()
     {
         if (started && !HasError)
-            StatusText = Describe(State, Tone);
+            StatusText = problem ?? Describe(State, Tone);
     }
 
     private void OnTranscriptAdded(object? sender, TranscriptLine line) => dispatcher.BeginInvoke(() =>
     {
         if (line.Speaker == Speaker.User)
         {
+            problem = null;
             UserText = line.Text;
             AssistantText = string.Empty;
+            RefreshStatus();
         }
         else
         {

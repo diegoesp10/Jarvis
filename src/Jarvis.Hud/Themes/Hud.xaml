@@ -7,13 +7,41 @@
     <SolidColorBrush x:Key="PanelBorderBrush" Color="#1FFFFFFF" />
     <SolidColorBrush x:Key="HoverBrush" Color="#1FFFFFFF" />
     <SolidColorBrush x:Key="PressedBrush" Color="#33FFFFFF" />
-    <SolidColorBrush x:Key="CheckedBrush" Color="#12A8FF" />
     <LinearGradientBrush x:Key="PanelBrush" StartPoint="0,0" EndPoint="0,1">
         <GradientStop Color="#FA03050A" Offset="0" />
         <GradientStop Color="#FA060A12" Offset="1" />
     </LinearGradientBrush>
     <FontFamily x:Key="HudFont">Segoe UI Variable Display, Segoe UI</FontFamily>
     <FontFamily x:Key="IconFont">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+    <Style x:Key="HudPanel" TargetType="Border">
+        <Setter Property="CornerRadius" Value="28" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="BorderBrush" Value="{StaticResource PanelBorderBrush}" />
+        <Setter Property="Background" Value="{StaticResource PanelBrush}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsCompact, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                <Setter Property="CornerRadius" Value="75" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="HudLayout" TargetType="Grid">
+        <Setter Property="Margin" Value="24,16,24,28" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsCompact, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                <Setter Property="Margin" Value="8" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="ExpandedOnly" TargetType="FrameworkElement">
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsCompact, RelativeSource={RelativeSource AncestorType=Window}}" Value="True">
+                <Setter Property="Visibility" Value="Collapsed" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
 
     <Style x:Key="TitleText" TargetType="TextBlock">
         <Setter Property="FontFamily" Value="{StaticResource HudFont}" />
@@ -88,13 +116,5 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
-    </Style>
-
-    <Style x:Key="ChromeToggle" TargetType="ToggleButton" BasedOn="{StaticResource ChromeButton}">
-        <Style.Triggers>
-            <Trigger Property="IsChecked" Value="True">
-                <Setter Property="Foreground" Value="{StaticResource CheckedBrush}" />
-            </Trigger>
-        </Style.Triggers>
     </Style>
 </ResourceDictionary>

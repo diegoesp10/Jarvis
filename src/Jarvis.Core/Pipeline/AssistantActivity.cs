@@ -16,6 +16,8 @@ public sealed class AssistantActivity
 
     public event EventHandler<AudioLevel>? LevelChanged;
 
+    public event EventHandler<string>? ProblemReported;
+
     public AssistantState State => (AssistantState)Volatile.Read(ref state);
 
     public ConversationTone Tone => (ConversationTone)Volatile.Read(ref tone);
@@ -34,6 +36,8 @@ public sealed class AssistantActivity
 
     public void ReportTranscript(Speaker speaker, string text) =>
         TranscriptAdded?.Invoke(this, new TranscriptLine(speaker, text));
+
+    public void ReportProblem(string message) => ProblemReported?.Invoke(this, message);
 
     public void ReportLevel(AudioDirection direction, ReadOnlySpan<float> samples)
     {

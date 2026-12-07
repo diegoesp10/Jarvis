@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -15,10 +16,13 @@ namespace Jarvis.Infrastructure.Llm;
 
 internal sealed partial class OllamaConversationEngine : IConversationEngine, IAsyncDisposable
 {
+    private const string OllamaUnavailable = "No consigo arrancar Ollama, así que ahora mismo no puedo pensar.";
+
     private static readonly TimeSpan UnloadTimeout = TimeSpan.FromSeconds(3);
     private static readonly Dictionary<string, object?> NoArguments = [];
 
     private readonly IOllamaApiClient client;
+    private readonly OllamaServer server;
     private readonly OllamaOptions settings;
     private readonly RequestOptions sampling;
     private readonly TimeProvider timeProvider;
@@ -32,19 +36,24 @@ internal sealed partial class OllamaConversationEngine : IConversationEngine, IA
 
     public OllamaConversationEngine(
         IOllamaApiClient client,
+        OllamaServer server,
         IOptions<OllamaOptions> options,
         IEnumerable<IAssistantTool> tools,
         TimeProvider timeProvider,
         ILogger<OllamaConversationEngine> logger)
     {
         this.client = client;
+        this.server = server;
         this.timeProvider = timeProvider;
         this.logger = logger;
         settings = options.Value;
-        sampling = new RequestOptions { Temperature = settings.Temperature, TopP = settings.TopP };
+        sampling = new RequestOptions { Temperature = settings.Temperature, TopP = settings.TopP, NumCtx = settings.ContextLength };
         this.tools = tools.ToFrozenDictionary(tool => tool.Name, StringComparer.Ordinal);
         toolDefinitions = [.. this.tools.Values.Select(OllamaToolDefinitions.Create)];
-        history = new ConversationHistory(settings.SystemPrompt, settings.MaxHistoryTurns);
+        history = new ConversationHistory(
+            settings.SystemPrompt,
+            DemonstrationTranscript.Create(settings.Demonstrations, this.tools.Keys.ToFrozenSet(StringComparer.Ordinal)),
+            settings.MaxHistoryTurns);
 
         warmUp = WarmUpAsync(lifetime.Token);
     }
@@ -57,6 +66,7 @@ internal sealed partial class OllamaConversationEngine : IConversationEngine, IA
         ArgumentException.ThrowIfNullOrWhiteSpace(userMessage);
 
         await warmUp;
+        await EnsureServerAsync(ct);
         await gate.WaitAsync(ct);
         try
         {
@@ -85,6 +95,19 @@ internal sealed partial class OllamaConversationEngine : IConversationEngine, IA
             }
 
             history.Commit(turn);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public async Task ResetAsync(CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            history.Clear();
         }
         finally
         {
@@ -149,12 +172,25 @@ internal sealed partial class OllamaConversationEngine : IConversationEngine, IA
         }
     }
 
-    private async Task WarmUpAsync(CancellationToken ct)
+    private async Task EnsureServerAsync(CancellationToken ct)
     {
-        var stopwatch = Stopwatch.StartNew();
         try
         {
-            await DrainAsync(client.GenerateAsync(new GenerateRequest { Model = settings.Model, KeepAlive = settings.KeepAlive }, ct));
+            await server.EnsureRunningAsync(ct);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or TimeoutException or HttpRequestException or Win32Exception)
+        {
+            throw new AssistantUnavailableException(OllamaUnavailable, ex);
+        }
+    }
+
+    private async Task WarmUpAsync(CancellationToken ct)
+    {
+        try
+        {
+            await server.EnsureRunningAsync(ct);
+            var stopwatch = Stopwatch.StartNew();
+            await DrainAsync(client.GenerateAsync(new GenerateRequest { Model = settings.Model, KeepAlive = settings.KeepAlive, Options = sampling }, ct));
             LogModelLoaded(logger, settings.Model, stopwatch.ElapsedMilliseconds);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -189,7 +225,7 @@ internal sealed partial class OllamaConversationEngine : IConversationEngine, IA
     [LoggerMessage(Level = LogLevel.Information, Message = "Ollama model {Model} loaded in {ElapsedMs} ms")]
     private static partial void LogModelLoaded(ILogger logger, string model, long elapsedMs);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not load Ollama model {Model} from {Endpoint}: is Ollama running?")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not load Ollama model {Model} from {Endpoint}")]
     private static partial void LogWarmUpFailed(ILogger logger, string model, Uri endpoint, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Could not unload Ollama model {Model}")]

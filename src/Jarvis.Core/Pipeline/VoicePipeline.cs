@@ -8,42 +8,29 @@ using Microsoft.Extensions.Options;
 namespace Jarvis.Core.Pipeline;
 
 public sealed partial class VoicePipeline(
-    IAudioInput microphone,
-    IVoiceActivityDetector voiceActivity,
-    ISpeechToText speechToText,
+    Hearing hearing,
     IConversationEngine conversation,
     ITextToSpeech textToSpeech,
     IAudioOutput speaker,
+    IAudioDucker ducker,
     AssistantActivity activity,
     IOptions<PipelineOptions> options,
     TimeProvider timeProvider,
     ILogger<VoicePipeline> logger) : IVoicePipeline
 {
     private readonly PipelineOptions settings = options.Value;
-    private readonly WakeWordMatcher wakeWord = new(options.Value.WakeWords);
     private AudioClip? acknowledgement;
 
     public async Task RunAsync(CancellationToken ct)
     {
-        var tools = new ToolContext(new VoiceConfirmation(this));
         try
         {
-            while (!ct.IsCancellationRequested)
+            while (true)
             {
-                try
-                {
-                    var request = await WaitForRequestAsync(ct);
-                    while (request is not null)
-                    {
-                        await RespondAsync(request, tools, ct);
-                        request = await ListenForFollowUpAsync(ct);
-                    }
-                }
-                catch (Exception ex) when (!ct.IsCancellationRequested)
-                {
-                    LogTurnFailed(ex);
-                    await Task.Delay(settings.ErrorBackoff, timeProvider, ct);
-                }
+                await using (var session = hearing.Open(ct))
+                    await ServeAsync(session, ct);
+
+                await Task.Delay(settings.ErrorBackoff, timeProvider, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -55,82 +42,116 @@ public sealed partial class VoicePipeline(
         }
     }
 
-    private async Task<string?> WaitForRequestAsync(CancellationToken ct)
+    private async Task ServeAsync(Hearing.Session session, CancellationToken ct)
     {
-        var request = await WaitForWakeWordAsync(ct);
-        if (request is not { Length: 0 })
-            return request;
-
-        await AcknowledgeAsync(ct);
-        var text = await ListenAsync(settings.ListenTimeout, ct);
-        return text is null ? null : WithoutWakeWord(text);
+        var dialogue = new VoiceDialogue(this, session);
+        var tools = new ToolContext(dialogue, dialogue);
+        while (!session.HasEnded)
+        {
+            try
+            {
+                if (await WaitForWakeWordAsync(session, ct) is { } request)
+                    await HoldConversationAsync(request, session, tools, ct);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                await RecoverAsync(ex, ct);
+            }
+        }
     }
 
-    private async Task<string?> WaitForWakeWordAsync(CancellationToken ct)
+    private async Task HoldConversationAsync(string request, Hearing.Session session, ToolContext tools, CancellationToken ct)
+    {
+        using var ducking = ducker.Duck();
+        try
+        {
+            var next = request.Length > 0 ? request : await ListenAfterAcknowledgementAsync(session, ct);
+            while (next is not null)
+                next = await ConverseAsync(next, session, tools, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            await RecoverAsync(ex, ct);
+        }
+    }
+
+    private async Task RecoverAsync(Exception failure, CancellationToken ct)
+    {
+        LogTurnFailed(failure);
+        await ReportFailureAsync(failure, ct);
+        await Task.Delay(settings.ErrorBackoff, timeProvider, ct);
+    }
+
+    private async Task ReportFailureAsync(Exception failure, CancellationToken ct)
+    {
+        var message = failure is AssistantUnavailableException unavailable ? unavailable.SpokenReason : settings.FailureMessage;
+        activity.ReportTone(ConversationTone.Alert);
+        activity.ReportProblem(message);
+        try
+        {
+            await SpeakAsync(message, ct);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            LogFailureNotSpoken(ex);
+        }
+    }
+
+    private Task<string?> WaitForWakeWordAsync(Hearing.Session session, CancellationToken ct)
     {
         activity.ReportState(AssistantState.WaitingForWakeWord);
         activity.ReportTone(ConversationTone.Neutral);
-        voiceActivity.Reset();
-
-        await foreach (var frame in microphone.CaptureAsync(ct).WithCancellation(ct))
-        {
-            if (!voiceActivity.TryGetUtterance(frame.Span, out var utterance))
-                continue;
-
-            var heard = await speechToText.TranscribeAsync(utterance, ct);
-            if (heard.Length == 0)
-                continue;
-
-            LogHeard(heard);
-            if (wakeWord.TryMatch(heard, out var request))
-            {
-                LogWakeWordDetected(request);
-                return request;
-            }
-        }
-
-        return null;
+        return session.WaitForWakeWordAsync(ct);
     }
 
-    private async Task<string?> ListenForFollowUpAsync(CancellationToken ct)
+    private async Task<string?> ListenAfterAcknowledgementAsync(Hearing.Session session, CancellationToken ct)
+    {
+        await AcknowledgeAsync(ct);
+        var heard = await ListenAsync(session, settings.ListenTimeout, ct);
+        return heard is null ? null : hearing.WithoutWakeWord(heard.Text);
+    }
+
+    private async Task<string?> ConverseAsync(string request, Hearing.Session session, ToolContext tools, CancellationToken ct)
+    {
+        if (FreshStartCommand.IsFreshStart(request))
+        {
+            await StartAfreshAsync(request, ct);
+            return await ListenForFollowUpAsync(session, ct);
+        }
+
+        if (await RespondAsync(request, session, tools, ct) is { } interruption)
+        {
+            var said = hearing.RequestIn(interruption.Text);
+            if (said.Length > 0 && !StopCommand.IsStop(said))
+            {
+                LogInterrupted(said);
+                return said;
+            }
+
+            LogStopped();
+        }
+
+        return await ListenForFollowUpAsync(session, ct);
+    }
+
+    private async Task<string?> ListenForFollowUpAsync(Hearing.Session session, CancellationToken ct)
     {
         if (settings.FollowUpWindow <= TimeSpan.Zero)
             return null;
 
-        var text = await ListenAsync(settings.FollowUpWindow, ct);
-        return text is null ? null : WithoutWakeWord(text);
+        if (await ListenAsync(session, settings.FollowUpWindow, ct) is not { } heard)
+            return null;
+
+        var request = hearing.WithoutWakeWord(heard.Text);
+        return StopCommand.IsStop(request) ? null : request;
     }
 
-    private async Task<string?> ListenAsync(TimeSpan timeout, CancellationToken ct)
+    private Task<Heard?> ListenAsync(Hearing.Session session, TimeSpan timeout, CancellationToken ct)
     {
+        session.Flush();
         activity.ReportState(AssistantState.Listening);
-        voiceActivity.Reset();
-
-        var listeningSince = timeProvider.GetTimestamp();
-        await foreach (var frame in microphone.CaptureAsync(ct).WithCancellation(ct))
-        {
-            if (voiceActivity.TryGetUtterance(frame.Span, out var utterance))
-            {
-                activity.ReportState(AssistantState.Thinking);
-                var text = await speechToText.TranscribeAsync(utterance, ct);
-                if (text.Length > 0)
-                    return text;
-
-                LogNothingUnderstood();
-                activity.ReportState(AssistantState.Listening);
-            }
-            else if (!voiceActivity.IsSpeechActive && timeProvider.GetElapsedTime(listeningSince) > timeout)
-            {
-                LogListenTimedOut(timeout);
-                return null;
-            }
-        }
-
-        return null;
+        return session.ListenAsync(timeout, fromAnyone: false, ct);
     }
-
-    private string WithoutWakeWord(string text) =>
-        wakeWord.TryMatch(text, out var request) && request.Length > 0 ? request : text;
 
     private async Task AcknowledgeAsync(CancellationToken ct)
     {
@@ -142,13 +163,29 @@ public sealed partial class VoicePipeline(
         await speaker.PlayAsync(acknowledgement, ct);
     }
 
-    private async Task RespondAsync(string request, ToolContext tools, CancellationToken ct)
+    private async Task StartAfreshAsync(string request, CancellationToken ct)
+    {
+        activity.ReportTone(ConversationTone.Neutral);
+        activity.ReportTranscript(Speaker.User, request);
+        LogUserSaid(request);
+
+        await conversation.ResetAsync(ct);
+        LogConversationReset();
+        await SpeakAsync(settings.FreshStartReply, ct);
+    }
+
+    private async Task<Heard?> RespondAsync(string request, Hearing.Session session, ToolContext tools, CancellationToken ct)
     {
         activity.ReportState(AssistantState.Thinking);
         activity.ReportTone(ConversationTone.Neutral);
         activity.ReportTranscript(Speaker.User, request);
         LogUserSaid(request);
 
+        return await session.ReplyWhileListeningAsync(token => SpeakReplyAsync(request, tools, token), ct);
+    }
+
+    private async Task SpeakReplyAsync(string request, ToolContext tools, CancellationToken ct)
+    {
         await foreach (var sentence in SentenceChunker.ChunkAsync(conversation.AskAsync(request, tools, ct), ct))
         {
             if (ToneMarker.Find(sentence) is { } tone)
@@ -172,28 +209,31 @@ public sealed partial class VoicePipeline(
         await speaker.PlayAsync(audio, ct);
     }
 
-    private async Task<bool> ConfirmAsync(string question, CancellationToken ct)
+    private async Task<bool> ConfirmAsync(Hearing.Session session, string question, CancellationToken ct)
     {
         activity.ReportTone(ConversationTone.Alert);
-        await SpeakAsync(question, ct);
-        var answer = await ListenAsync(settings.ListenTimeout, ct);
-        if (answer is not null)
-            activity.ReportTranscript(Speaker.User, answer);
-
-        var confirmed = answer is not null && Affirmation.IsYes(answer);
-        LogConfirmation(question, answer ?? string.Empty, confirmed);
-        activity.ReportState(AssistantState.Thinking);
+        var answer = await AskAsync(session, question, fromAnyone: false, ct);
+        var confirmed = answer is not null && Affirmation.IsYes(answer.Text);
+        LogConfirmation(question, answer?.Text ?? string.Empty, confirmed);
         return confirmed;
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Heard: {Text}")]
-    private partial void LogHeard(string text);
+    private async Task<AudioClip?> RecordAsync(Hearing.Session session, string prompt, CancellationToken ct) =>
+        (await AskAsync(session, prompt, fromAnyone: true, ct))?.Audio;
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Wake word detected (request: \"{Request}\")")]
-    private partial void LogWakeWordDetected(string request);
+    private async Task<Heard?> AskAsync(Hearing.Session session, string question, bool fromAnyone, CancellationToken ct)
+    {
+        await SpeakAsync(question, ct);
+        var answer = session.ExpectAnswerAsync(settings.ListenTimeout, fromAnyone, ct);
+        activity.ReportState(AssistantState.Listening);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Nothing said within {Timeout}; back to sleep")]
-    private partial void LogListenTimedOut(TimeSpan timeout);
+        var heard = await answer;
+        if (heard is not null)
+            activity.ReportTranscript(Speaker.User, heard.Text);
+
+        activity.ReportState(AssistantState.Thinking);
+        return heard;
+    }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "User asked: {Text}")]
     private partial void LogUserSaid(string text);
@@ -204,14 +244,25 @@ public sealed partial class VoicePipeline(
     [LoggerMessage(Level = LogLevel.Information, Message = "Confirmation \"{Question}\" answered \"{Answer}\": {Confirmed}")]
     private partial void LogConfirmation(string question, string answer, bool confirmed);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Nothing intelligible was transcribed")]
-    private partial void LogNothingUnderstood();
+    [LoggerMessage(Level = LogLevel.Information, Message = "Interrupted by a new request: {Text}")]
+    private partial void LogInterrupted(string text);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Stopped talking because the user asked")]
+    private partial void LogStopped();
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Conversation history cleared because the user asked to start afresh")]
+    private partial void LogConversationReset();
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Assistant turn failed")]
     private partial void LogTurnFailed(Exception exception);
 
-    private sealed class VoiceConfirmation(VoicePipeline pipeline) : IUserConfirmation
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not tell the user that the turn failed")]
+    private partial void LogFailureNotSpoken(Exception exception);
+
+    private sealed class VoiceDialogue(VoicePipeline pipeline, Hearing.Session session) : IUserConfirmation, IVoiceRecorder
     {
-        public Task<bool> ConfirmAsync(string question, CancellationToken ct) => pipeline.ConfirmAsync(question, ct);
+        public Task<bool> ConfirmAsync(string question, CancellationToken ct) => pipeline.ConfirmAsync(session, question, ct);
+
+        public Task<AudioClip?> RecordAsync(string prompt, CancellationToken ct) => pipeline.RecordAsync(session, prompt, ct);
     }
 }

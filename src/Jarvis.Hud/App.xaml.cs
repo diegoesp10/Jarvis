@@ -3,10 +3,13 @@ using System.Windows.Threading;
 using Jarvis.Actions;
 using Jarvis.Core;
 using Jarvis.Core.Pipeline;
+using Jarvis.Hud.Hosting;
 using Jarvis.Hud.ViewModels;
 using Jarvis.Infrastructure;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace Jarvis.Hud;
 
@@ -42,6 +45,15 @@ public partial class App
             Args = args,
             ContentRootPath = AppContext.BaseDirectory,
         });
+
+        if (builder.Configuration.GetValue<bool>(LogConsole.SettingKey) && LogConsole.TryOpen())
+        {
+            builder.Logging.AddSimpleConsole(options =>
+            {
+                options.SingleLine = true;
+                options.TimestampFormat = "HH:mm:ss ";
+            });
+        }
 
         builder.Services
             .AddJarvisCore()

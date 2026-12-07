@@ -19,6 +19,7 @@ internal sealed partial class NAudioMicrophone(
 
     private readonly AudioOptions settings = options.Value;
     private string? lastDevice;
+    private volatile bool processingUnavailable;
 
     public async IAsyncEnumerable<ReadOnlyMemory<float>> CaptureAsync([EnumeratorCancellation] CancellationToken ct)
     {
@@ -45,28 +46,19 @@ internal sealed partial class NAudioMicrophone(
         try
         {
             using var device = AudioDevices.Resolve(DataFlow.Capture, settings.InputDevice);
-            LogDeviceOnce(device.FriendlyName);
+            var processing = settings.VoiceProcessing && !processingUnavailable;
+            LogDeviceOnce(device.FriendlyName, processing);
 
-            await using var recorder = new WasapiRecorderBuilder().WithFormat(Format).WithDevice(device).Build();
-            var frames = new FrameBuilder((int)(AudioFormat.InputSampleRate * settings.FrameDuration.TotalSeconds));
-            var completed = new Queue<ReadOnlyMemory<float>>();
-
-            await foreach (var buffer in recorder.CaptureAsync(ct))
+            var started = new StrongBox<bool>();
+            try
             {
-                if (buffer.Flags.HasFlag(AudioClientBufferFlags.Silent))
-                {
-                    frames.AppendSilence(buffer.Data.Length / sizeof(float), completed);
-                    activity.ReportSilence(AudioDirection.Input);
-                }
-                else
-                {
-                    var samples = MemoryMarshal.Cast<byte, float>(buffer.Data.Span);
-                    frames.Append(samples, completed);
-                    activity.ReportLevel(AudioDirection.Input, samples);
-                }
-
-                while (completed.TryDequeue(out var frame))
-                    writer.TryWrite(frame);
+                await RecordAsync(device, processing, writer, started, ct);
+            }
+            catch (Exception ex) when (processing && !started.Value && !ct.IsCancellationRequested)
+            {
+                processingUnavailable = true;
+                LogVoiceProcessingUnavailable(ex);
+                await RecordAsync(device, processing: false, writer, started, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -83,12 +75,72 @@ internal sealed partial class NAudioMicrophone(
         }
     }
 
-    private void LogDeviceOnce(string device)
+    private async Task RecordAsync(
+        MMDevice device,
+        bool processing,
+        ChannelWriter<ReadOnlyMemory<float>> writer,
+        StrongBox<bool> started,
+        CancellationToken ct)
     {
-        if (Interlocked.Exchange(ref lastDevice, device) != device)
-            LogMicrophone(device);
+        await using var recorder = Open(device, processing);
+        var frames = new FrameBuilder((int)(AudioFormat.InputSampleRate * settings.FrameDuration.TotalSeconds));
+        var completed = new Queue<ReadOnlyMemory<float>>();
+
+        await foreach (var buffer in recorder.CaptureAsync(ct))
+        {
+            started.Value = true;
+            if (buffer.Flags.HasFlag(AudioClientBufferFlags.Silent))
+            {
+                frames.AppendSilence(buffer.Data.Length / sizeof(float), completed);
+                activity.ReportSilence(AudioDirection.Input);
+            }
+            else
+            {
+                var samples = MemoryMarshal.Cast<byte, float>(buffer.Data.Span);
+                frames.Append(samples, completed);
+                activity.ReportLevel(AudioDirection.Input, samples);
+            }
+
+            while (completed.TryDequeue(out var frame))
+                writer.TryWrite(frame);
+        }
+    }
+
+    private WasapiRecorder Open(MMDevice device, bool processing)
+    {
+        var builder = new WasapiRecorderBuilder().WithFormat(Format).WithDevice(device);
+        if (!processing)
+            return builder.Build();
+
+        OptOutOfSystemDucking(device);
+        return builder.WithCommunicationsMode().Build();
+    }
+
+    private void OptOutOfSystemDucking(MMDevice device)
+    {
+        try
+        {
+            device.AudioSessionManager.AudioSessionControl.SetDuckingPreference(true);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException or NotSupportedException)
+        {
+            LogDuckingOptOutFailed(ex);
+        }
+    }
+
+    private void LogDeviceOnce(string device, bool processing)
+    {
+        var description = processing ? $"{device} (echo and noise cancellation on)" : device;
+        if (Interlocked.Exchange(ref lastDevice, description) != description)
+            LogMicrophone(description);
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Microphone: {Device}")]
     private partial void LogMicrophone(string device);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The microphone does not support Windows echo and noise cancellation; using it without")]
+    private partial void LogVoiceProcessingUnavailable(Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not stop Windows from lowering other sounds while the microphone is open")]
+    private partial void LogDuckingOptOutFailed(Exception exception);
 }

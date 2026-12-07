@@ -1,3 +1,3 @@
 namespace Jarvis.Core.Tools;
 
-public sealed record ToolContext(IUserConfirmation Confirmation);
+public sealed record ToolContext(IUserConfirmation Confirmation, IVoiceRecorder Voice);

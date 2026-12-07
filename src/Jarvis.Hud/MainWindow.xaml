@@ -7,20 +7,25 @@
         xmlns:viewModels="clr-namespace:Jarvis.Hud.ViewModels"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=viewModels:MainViewModel}"
+        x:Name="Root"
         Title="Jarvis"
+        Icon="Assets/Jarvis.ico"
         Width="420"
         Height="640"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
-        ResizeMode="CanMinimize"
-        WindowStartupLocation="CenterScreen">
-    <Border CornerRadius="28"
-            BorderThickness="1"
-            BorderBrush="{StaticResource PanelBorderBrush}"
-            Background="{StaticResource PanelBrush}"
-            MouseLeftButtonDown="OnPanelMouseLeftButtonDown">
-        <Grid Margin="24,16,24,28">
+        ResizeMode="NoResize"
+        Topmost="True"
+        WindowStartupLocation="Manual">
+    <Border Style="{StaticResource HudPanel}" MouseLeftButtonDown="OnPanelMouseLeftButtonDown">
+        <Border.ContextMenu>
+            <ContextMenu>
+                <MenuItem Header="Cambiar tamaño" Click="OnToggleSizeClick" />
+                <MenuItem Header="Cerrar Jarvis" Click="OnCloseClick" />
+            </ContextMenu>
+        </Border.ContextMenu>
+        <Grid Style="{StaticResource HudLayout}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -28,23 +33,25 @@
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Grid>
+            <Grid Style="{StaticResource ExpandedOnly}">
                 <TextBlock Text="J A R V I S" Style="{StaticResource TitleText}" />
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
-                    <ToggleButton Style="{StaticResource ChromeToggle}"
-                                  Content="&#xE718;"
-                                  ToolTip="Siempre visible"
-                                  IsChecked="{Binding Topmost, RelativeSource={RelativeSource AncestorType=Window}}" />
-                    <Button Style="{StaticResource ChromeButton}" Content="&#xE921;" ToolTip="Minimizar" Click="OnMinimizeClick" />
+                    <Button Style="{StaticResource ChromeButton}" Content="&#xE73F;" ToolTip="Modo mini" Click="OnToggleSizeClick" />
                     <Button Style="{StaticResource ChromeButton}" Content="&#xE8BB;" ToolTip="Cerrar" Click="OnCloseClick" />
                 </StackPanel>
             </Grid>
 
-            <controls:OrbView Grid.Row="1" Margin="0,8" State="{Binding State}" Tone="{Binding Tone}" Level="{Binding Level}" />
+            <controls:OrbView Grid.Row="1" State="{Binding State}" Tone="{Binding Tone}" Level="{Binding Level}">
+                <controls:OrbView.ToolTip>
+                    <ToolTip Content="{Binding StatusText}" />
+                </controls:OrbView.ToolTip>
+            </controls:OrbView>
 
-            <TextBlock Grid.Row="2" Text="{Binding StatusText}" Style="{StaticResource StatusText}" />
+            <Grid Grid.Row="2" Style="{StaticResource ExpandedOnly}">
+                <TextBlock Text="{Binding StatusText}" Style="{StaticResource StatusText}" />
+            </Grid>
 
-            <StackPanel Grid.Row="3" Margin="0,14,0,0" Height="128">
+            <StackPanel Grid.Row="3" Margin="0,14,0,0" Height="128" Style="{StaticResource ExpandedOnly}">
                 <TextBlock Text="{Binding UserText}" Style="{StaticResource UserCaption}" />
                 <TextBlock Text="{Binding AssistantText}" Style="{StaticResource AssistantCaption}" />
             </StackPanel>

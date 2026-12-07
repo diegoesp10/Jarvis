@@ -488,3 +488,5 @@ $RECYCLE.BIN/
 
 # Local AI models (large binaries, never committed)
 /models/
+
+evaluation-results/

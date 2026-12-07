@@ -26,7 +26,7 @@ public sealed class AssistantToolTests
 
         var result = await new SetVolumeTool().InvokeAsync(
             arguments.RootElement,
-            new ToolContext(new StubConfirmation(true)),
+            new ToolContext(new StubConfirmation(true), new SilentVoice()),
             TestContext.Current.CancellationToken);
 
         Assert.Equal("Volume set to 40.", result);

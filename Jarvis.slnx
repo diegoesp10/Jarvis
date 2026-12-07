@@ -17,5 +17,9 @@
   <Folder Name="/tests/">
     <Project Path="tests/Jarvis.Actions.Tests/Jarvis.Actions.Tests.csproj" />
     <Project Path="tests/Jarvis.Core.Tests/Jarvis.Core.Tests.csproj" />
+    <Project Path="tests/Jarvis.Evaluation.Tests/Jarvis.Evaluation.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Jarvis.Evaluation/Jarvis.Evaluation.csproj" />
   </Folder>
 </Solution>
